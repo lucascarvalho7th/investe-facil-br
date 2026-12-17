@@ -1,0 +1,18 @@
+[project]
+name = "investe-data"
+version = "0.1.0"
+description = "Data pipeline for investe-facil-br: downloads official Brazilian market data and writes JSON for the local site."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["polars>=1.20", "requests>=2.32", "beautifulsoup4>=4.12"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["investe_data", "investe_data.banks"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["network: tests that need internet access (skipped by default)"]
+addopts = "-m 'not network'"

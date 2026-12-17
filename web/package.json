@@ -1,0 +1,25 @@
+{
+  "name": "investe-facil-br",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Guia local e open source de investimentos para iniciantes, com dados oficiais do Brasil.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/check-data.mjs && vite",
+    "build": "node scripts/check-data.mjs && vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tsconfig/svelte": "^5.0.9",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.4",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}

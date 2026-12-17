@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Data pipeline cache (large raw downloads from CVM/B3/Tesouro)
+.cache/
+
+# Generated data: run `python update.py` to create it
+web/src/data/generated/*.json
+
+# Node / Vite
+node_modules/
+web/dist/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
