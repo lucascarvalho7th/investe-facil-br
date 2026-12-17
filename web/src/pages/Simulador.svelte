@@ -25,6 +25,8 @@
     .sort((a, b) => b.rate_pct_cdi - a.rate_pct_cdi)[0];
 
   const months = $derived(Math.round(years * 12));
+  /** empty or invalid number fields count as zero instead of breaking the math */
+  const safe = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
   const plain = (b: Bond) => !/Juros|Renda\+|Educa\+/.test(b.name);
   function closestBond(index: string): Bond | undefined {
     const list = tesouro.bonds.filter((b) => b.index === index && plain(b));
@@ -46,11 +48,13 @@
     note: string;
     source?: Source;
     term: string;
+    /** fixed-rate bonds: years until maturity (the rate is only guaranteed until then) */
+    matures?: { years: number; label: string };
   }
 
   const options = $derived.by((): Option[] => {
-    const c = cdi / 100;
-    const i = ipca / 100;
+    const c = safe(cdi) / 100;
+    const i = (Number.isFinite(ipca) ? ipca : 0) / 100;
     const out: Option[] = [
       {
         id: "poupanca", name: "Poupança", color: "var(--series-1)", term: "poupanca",
@@ -59,13 +63,13 @@
         taxable: false, note: "Taxa atual mantida constante; isenta de IR.", source: indicators.poupanca.source,
       },
       {
-        id: "cdb", name: `CDB ${cdbPct}% do CDI`, color: "var(--series-2)", term: "cdb",
-        rate: pctOfCdi(c, cdbPct / 100), rateText: `${cdbPct}% de ${pctRaw(cdi)}`,
+        id: "cdb", name: `CDB ${safe(cdbPct)}% do CDI`, color: "var(--series-2)", term: "cdb",
+        rate: pctOfCdi(c, safe(cdbPct) / 100), rateText: `${safe(cdbPct)}% de ${pctRaw(safe(cdi))}`,
         taxable: true, note: "IR regressivo por aporte. Coberto pelo FGC.", source: indicators.cdi.source,
       },
       {
-        id: "lci", name: `LCI/LCA ${lciPct}% do CDI`, color: "var(--series-3)", term: "lci",
-        rate: pctOfCdi(c, lciPct / 100), rateText: `${lciPct}% de ${pctRaw(cdi)}`,
+        id: "lci", name: `LCI/LCA ${safe(lciPct)}% do CDI`, color: "var(--series-3)", term: "lci",
+        rate: pctOfCdi(c, safe(lciPct) / 100), rateText: `${safe(lciPct)}% de ${pctRaw(safe(cdi))}`,
         taxable: false, note: "Isenta de IR para pessoa física. Tem carência.", source: STATIC_SOURCES["lei-11033"],
       },
     ];
@@ -84,6 +88,7 @@
         rateText: `IPCA ${pctRaw(ipca)} + ${pctRaw(ipcaBond.buy_rate)}`,
         taxable: true, custody: 0.002,
         note: "Supõe levar até o vencimento (vender antes pode dar mais ou menos). Custódia 0,20% a.a.", source: tesouro.source,
+        matures: { years: ipcaBond.years_to_maturity, label: ipcaBond.maturity.slice(0, 4) },
       });
     if (preBond)
       out.push({
@@ -91,6 +96,7 @@
         rate: preBond.buy_rate / 100, rateText: `${pctRaw(preBond.buy_rate)} ao ano`,
         taxable: true, custody: 0.002,
         note: "Taxa fixa; supõe levar até o vencimento. Custódia 0,20% a.a.", source: tesouro.source,
+        matures: { years: preBond.years_to_maturity, label: preBond.maturity.slice(0, 4) },
       });
     return out;
   });
@@ -103,12 +109,23 @@
 
   const results = $derived(
     options.map((o) => {
-      const pts = simulate({ initial, monthly, months, annualRate: o.rate, taxable: o.taxable, custodyAnnual: o.custody, custodyExemptUpTo: o.exempt });
+      const pts = simulate({ initial: safe(initial), monthly: safe(monthly), months, annualRate: o.rate, taxable: o.taxable, custodyAnnual: o.custody, custodyExemptUpTo: o.exempt });
       return { o, pts, last: pts[pts.length - 1] as SimPoint };
     }),
   );
-  const bestNet = $derived(Math.max(...results.map((r) => r.last.net)));
-  const adj = (v: number, m: number) => (realMoney ? deflate(v, m, ipca / 100) : v);
+  /** the horizon goes past the bond's maturity: the rate after that is not guaranteed */
+  const pastMaturity = (o: Option) => !!o.matures && years > o.matures.years + 0.25;
+  // "maior valor" only among options whose rate holds for the whole horizon
+  const bestNet = $derived(Math.max(...results.filter((r) => !pastMaturity(r.o)).map((r) => r.last.net)));
+  const ipcaRate = $derived((Number.isFinite(ipca) ? ipca : 0) / 100);
+  const adj = (v: number, m: number) => (realMoney ? deflate(v, m, ipcaRate) : v);
+  /** money put in up to month m; in "today's money" each contribution is deflated by its own date */
+  function investedAt(m: number): number {
+    if (!realMoney) return safe(initial) + safe(monthly) * m;
+    let total = safe(initial);
+    for (let k = 0; k < m; k++) total += deflate(safe(monthly), k, ipcaRate);
+    return total;
+  }
 
   // chart: one point per month, labels by year
   const labels = $derived(Array.from({ length: months + 1 }, (_, m) => (m % 12 === 0 ? `ano ${m / 12}` : `mês ${m}`)));
@@ -116,7 +133,7 @@
     ...results
       .filter((r) => selected.includes(r.o.id))
       .map((r) => ({ name: r.o.name, color: r.o.color, values: r.pts.map((p) => adj(p.net, p.month)) })),
-    { name: "Total investido", color: "var(--series-neutral)", dashed: true, values: results[0].pts.map((p) => adj(p.invested, p.month)) },
+    { name: "Total investido", color: "var(--series-neutral)", dashed: true, values: results[0].pts.map((p) => investedAt(p.month)) },
   ]);
 </script>
 
@@ -181,7 +198,7 @@
 
     <div class="card">
       <h3>Resultado em {years} {years === 1 ? "ano" : "anos"} {realMoney ? "(em dinheiro de hoje)" : ""}</h3>
-      <p class="small muted">Total investido: <b class="num">{brl(adj(results[0].last.invested, months), false)}</b> ({brl(initial, false)} no início + {brl(monthly, false)} por mês).</p>
+      <p class="small muted">Total investido: <b class="num">{brl(investedAt(months), false)}</b> ({brl(safe(initial), false)} no início + {brl(safe(monthly), false)} por mês).</p>
       <div class="table-wrap">
         <table class="data">
           <thead>
@@ -190,12 +207,12 @@
           <tbody>
             {#each [...results].sort((a, b) => b.last.net - a.last.net) as r}
               <tr class:best={r.last.net === bestNet}>
-                <td class="opt"><span class="dot" style:background={r.o.color}></span> <Term id={r.o.term}>{r.o.name}</Term><div class="tiny">{r.o.note}</div></td>
+                <td class="opt"><span class="dot" style:background={r.o.color}></span> <Term id={r.o.term}>{r.o.name}</Term><div class="tiny">{r.o.note}</div>{#if pastMaturity(r.o)}<div class="warnline">⚠ Vence em {r.o.matures!.label}, antes do fim do seu prazo. Depois disso a taxa não está garantida: a conta supõe reinvestir à mesma taxa.</div>{/if}</td>
                 <td class="small">{r.o.rateText} <SourceBadge source={r.o.source} /><div class="tiny">≈ {pct(r.o.rate, 2)} ao ano bruto</div></td>
                 <td class="r num">{brl(adj(r.last.gross, months), false)}</td>
                 <td class="r num">{r.last.tax > 0 ? brl(adj(r.last.tax, months), false) : "isento"}</td>
                 <td class="r num"><b>{brl(adj(r.last.net, months), false)}</b>{#if r.last.net === bestNet}<div><span class="pill good">maior valor</span></div>{/if}</td>
-                <td class="r num">{brl(adj(r.last.net, months) - adj(r.last.invested, months), false)}</td>
+                <td class="r num">{brl(adj(r.last.net, months) - investedAt(months), false)}</td>
               </tr>
             {/each}
           </tbody>
@@ -229,6 +246,7 @@
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
   tr.best td { background: var(--good-soft); }
   td.opt { min-width: 220px; }
+  .warnline { margin-top: 4px; font-size: 0.78rem; color: var(--warn); font-weight: 600; }
   td.num, th.r { white-space: nowrap; }
   .callout { margin-top: 14px; }
   @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } .inputs { position: static; } }

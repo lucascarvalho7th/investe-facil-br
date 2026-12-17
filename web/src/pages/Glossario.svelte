@@ -7,8 +7,9 @@
   let q = $state("");
   const focus = $derived(route.query.get("t"));
   const list = $derived.by(() => {
-    const s = q.trim().toLowerCase();
-    return GLOSSARY.filter((t) => !s || `${t.term} ${t.full ?? ""} ${t.short}`.toLowerCase().includes(s)).sort((a, b) => a.term.localeCompare(b.term, "pt-BR"));
+    const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const s = fold(q.trim());
+    return GLOSSARY.filter((t) => !s || fold(`${t.term} ${t.full ?? ""} ${t.short}`).includes(s)).sort((a, b) => a.term.localeCompare(b.term, "pt-BR"));
   });
 
   $effect(() => {

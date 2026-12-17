@@ -19,7 +19,7 @@
 
   let cat: (typeof CATS)[number] = $state("Renda Fixa");
   let risk: Risk = $state("alto");
-  let maxDays = $state(999);
+  let maxDays = $state(Infinity);
   let maxFee = $state(99);
   let maxMin = $state(1e12);
   let q = $state("");
@@ -27,9 +27,11 @@
   let page = $state(0);
   let open: string | null = $state(null);
   const PER = 25;
+  /** lower-case without accents, so "itau" finds "ITAÚ" */
+  const fold = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
   const filtered = $derived.by(() => {
-    const s = q.trim().toLowerCase();
+    const s = fold(q.trim());
     return funds.funds
       .filter(
         (f) =>
@@ -38,7 +40,7 @@
           f.redemption_days <= maxDays &&
           (maxFee >= 99 || (f.admin_fee != null && f.admin_fee <= maxFee)) &&
           (maxMin >= 1e12 || (f.min_investment != null && f.min_investment <= maxMin)) &&
-          (!s || f.name.toLowerCase().includes(s) || f.cnpj.includes(s) || (f.manager ?? "").toLowerCase().includes(s)),
+          (!s || fold(`${f.name} ${f.legal_name} ${f.manager ?? ""}`).includes(s) || f.cnpj.replace(/\D/g, "").includes(s.replace(/\D/g, "") || "#")),
       )
       .sort((a, b) => SORTS[sort].fn(b) - SORTS[sort].fn(a));
   });
@@ -90,7 +92,7 @@
   <div class="field">
     <label for="liq">Dinheiro na conta em até (<Term id="d-mais">D+</Term>)</label>
     <select id="liq" class="input" bind:value={maxDays}>
-      <option value={999}>Qualquer prazo</option><option value={1}>D+1</option><option value={5}>D+5</option><option value={30}>D+30</option>
+      <option value={Infinity}>Qualquer prazo</option><option value={1}>D+1</option><option value={5}>D+5</option><option value={30}>D+30</option>
     </select>
   </div>
   <div class="field">
